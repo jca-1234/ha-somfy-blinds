@@ -2,7 +2,7 @@
   "domain": "rts_gateway",
   "name": "RTS Gateway",
   "codeowners": [
-    "@rettelx"
+    "@jca-1234"
   ],
   "dependencies": [
     "radio_frequency"
@@ -10,8 +10,8 @@
   "after_dependencies": [
     "esphome"
   ],
-  "documentation": "https://github.com/rettelx/HA-RTS-Gateway/blob/main/README.md",
-  "issue_tracker": "https://github.com/rettelx/HA-RTS-Gateway/issues",
+  "documentation": "https://github.com/jca-1234/ha-somfy-blinds/blob/main/README.md",
+  "issue_tracker": "https://github.com/jca-1234/ha-somfy-blinds/issues",
   "iot_class": "local_push",
   "categories": [
     "blinds_curtains",
@@ -20,5 +20,5 @@
   "config_flow": true,
   "diagnostics": true,
   "homeassistant": "2026.12.0",
-  "version": "0.6.1"
+  "version": "0.7.0"
 }

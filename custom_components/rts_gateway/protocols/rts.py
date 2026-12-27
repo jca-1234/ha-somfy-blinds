@@ -136,6 +136,64 @@ def build_command(
     )
 
 
+def build_keyed_command(
+    address: int,
+    command: SomfyCommand,
+    rolling_code: int,
+    key_nibble: int,
+    frame_repeats: int = 3,
+) -> OOKCommand:
+    """Build a 56-bit RTS command with a chosen key nibble (0xA0-0xAF).
+
+    ``SomfyRTSCommand`` always sends key 0xA7, which some motors only
+    accept for part of the rolling codes. The timings are the ones of
+    ``SomfyRTSCommand``; the burst is sent once (``repeat_count`` 0).
+    """
+    if not 0 <= address <= 0xFFFFFF:
+        raise ValueError(f"Address {address} out of 24-bit range")
+    if not 0 <= rolling_code <= 0xFFFF:
+        raise ValueError(f"Rolling code {rolling_code} out of 16-bit range")
+    if not 0 <= key_nibble <= 0xF:
+        raise ValueError(f"Key nibble {key_nibble} out of 4-bit range")
+    frame = _build_frame_from_bytes(
+        bytearray(
+            [
+                0xA0 | key_nibble,
+                COMMAND_TO_BUTTON[command].value << 4,
+                (rolling_code >> 8) & 0xFF,
+                rolling_code & 0xFF,
+                (address >> 16) & 0xFF,
+                (address >> 8) & 0xFF,
+                address & 0xFF,
+            ]
+        )
+    )
+    timings: list[int] = []
+
+    def add(us: int) -> None:
+        """Append a run, merging consecutive same-polarity runs."""
+        if timings and (us > 0) == (timings[-1] > 0):
+            timings[-1] += us
+        else:
+            timings.append(us)
+
+    for index in range(frame_repeats + 1):
+        if index == 0:
+            add(WAKEUP_MARK_US)
+            add(-WAKEUP_SPACE_US)
+        for _ in range(2 if index == 0 else 7):
+            add(HW_SYNC_US)
+            add(-HW_SYNC_US)
+        add(SW_SYNC_MARK_US)
+        add(-SW_SYNC_SPACE_US)
+        for b in range(FRAME_BITS):
+            one = (frame[b // 8] >> (7 - b % 8)) & 1
+            add(-HALF_BIT_US if one else HALF_BIT_US)
+            add(HALF_BIT_US if one else -HALF_BIT_US)
+        add(-INTER_FRAME_GAP_US)
+    return OOKCommand(frequency=RTS_FREQUENCY_HZ, timings=timings, repeat_count=0)
+
+
 def build_80bit_command(
     address: int,
     command: SomfyCommand,

@@ -16,6 +16,7 @@ from .rts import (
     build_80bit_command,
     build_80bit_timings,
     build_command,
+    build_keyed_command,
     decode_timings,
 )
 
@@ -33,5 +34,6 @@ __all__ = [
     "build_80bit_command",
     "build_80bit_timings",
     "build_command",
+    "build_keyed_command",
     "decode_timings",
 ]

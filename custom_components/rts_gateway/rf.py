@@ -19,6 +19,7 @@ from homeassistant.components.radio_frequency import (
 )
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from rf_protocols import RadioFrequencyCommand
 
 from .const import (
@@ -30,7 +31,7 @@ from .const import (
     SomfyCommand,
     SomfyProtocol,
 )
-from .protocols import build_80bit_command, build_command
+from .protocols import build_80bit_command, build_command, build_keyed_command
 from .rolling_code import RollingCodeStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -38,6 +39,20 @@ _LOGGER = logging.getLogger(__name__)
 # Margin added after a burst's computed air time before the transmitter is
 # considered free for the next command.
 TX_GAP_S = 0.2
+
+# Broadlink key sweep. Some motors check the key nibble of a frame, so the
+# fixed key 0xA7 only works for part of the rolling codes. On a Broadlink
+# transmitter one rolling code is sent under all 16 key nibbles: the motor
+# accepts one of them and ignores the rest.
+KEY_NIBBLES = 16
+# The sweep starts at (rolling code + 6) & 0xF, the key that matches the
+# codes one motor accepted under 0xA7 (codes 1 and 17). It is only a guess
+# to react sooner: every key is sent anyway.
+KEY_START_OFFSET = 6
+# A newer movement command replaces what is left of an older sweep.
+_SUPERSEDABLE = frozenset(
+    {SomfyCommand.UP, SomfyCommand.DOWN, SomfyCommand.MY, SomfyCommand.STOP}
+)
 
 
 @callback
@@ -152,6 +167,119 @@ async def _async_next_rolling_code(hass: HomeAssistant, address: int) -> int:
     return int(await store.async_get_next(address))
 
 
+@callback
+def _uses_key_sweep(
+    hass: HomeAssistant,
+    transmitter_id: str,
+    protocol: SomfyProtocol,
+    frame_repeats: int,
+) -> bool:
+    """Return whether a press is sent as a Broadlink key sweep.
+
+    Long presses (more repeats than a normal press) keep the original
+    single burst: a motor reads their length as part of the command.
+    """
+    if protocol == SomfyProtocol.RTS_80BIT or frame_repeats > DEFAULT_FRAME_REPEATS:
+        return False
+    entry = er.async_get(hass).async_get(transmitter_id)
+    return entry is not None and entry.platform == "broadlink"
+
+
+async def _async_finish_key_sweep(
+    hass: HomeAssistant,
+    transmitter_id: str,
+    commands: list[RadioFrequencyCommand],
+    first_air_s: float,
+    superseded: Callable[[], bool],
+    release: Callable[[], None],
+) -> None:
+    """Send the rest of a key sweep, then free the transmitter."""
+    try:
+        air_s = first_air_s
+        for command_obj in commands:
+            await asyncio.sleep(air_s + TX_GAP_S)
+            if superseded():
+                return
+            await rf_async_send_command(hass, transmitter_id, command_obj)
+            air_s = _air_time_s(command_obj)
+        await asyncio.sleep(air_s + TX_GAP_S)
+    except HomeAssistantError as err:
+        _LOGGER.warning("Key sweep on %s stopped early: %s", transmitter_id, err)
+    finally:
+        release()
+
+
+async def _async_send_key_sweep(
+    hass: HomeAssistant,
+    transmitter_id: str,
+    address: int,
+    command: SomfyCommand,
+    rolling_code: int | None,
+    frame_repeats: int,
+) -> int:
+    """Send one rolling code under every key nibble.
+
+    Returns once the first burst is on air. The others follow in the
+    background, holding the transmitter so nothing is sent in between.
+    """
+    tx_state = hass.data.setdefault(DOMAIN, {}).setdefault("tx_air", {})
+    generation_key = f"generation:{address}"
+    generation = tx_state.get(generation_key, 0) + 1
+    if command in _SUPERSEDABLE:
+        tx_state[generation_key] = generation
+
+    def superseded() -> bool:
+        return (
+            command in _SUPERSEDABLE
+            and tx_state.get(generation_key) != generation
+        )
+
+    lock = tx_state.setdefault(f"lock:{transmitter_id}", asyncio.Lock())
+    addr_lock = tx_state.setdefault(f"addr:{address}", asyncio.Lock())
+    await lock.acquire()
+    try:
+        await addr_lock.acquire()
+    except BaseException:
+        lock.release()
+        raise
+
+    def release() -> None:
+        addr_lock.release()
+        lock.release()
+
+    try:
+        wait = tx_state.get(f"free_at:{transmitter_id}", 0.0) - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        if rolling_code is None:
+            rolling_code = await _async_next_rolling_code(hass, address)
+        commands: list[RadioFrequencyCommand] = [
+            build_keyed_command(
+                address,
+                command,
+                rolling_code,
+                (rolling_code + KEY_START_OFFSET + index) % KEY_NIBBLES,
+                frame_repeats,
+            )
+            for index in range(KEY_NIBBLES)
+        ]
+        await rf_async_send_command(hass, transmitter_id, commands[0])
+        first_air_s = _air_time_s(commands[0])
+        sweep_s = (first_air_s + TX_GAP_S) * KEY_NIBBLES
+        recent_tx = hass.data[DOMAIN].setdefault("recent_tx", {})
+        recent_tx[(address, rolling_code)] = (
+            time.monotonic() + sweep_s + TX_LOOPBACK_MARGIN_S
+        )
+        rest = _async_finish_key_sweep(
+            hass, transmitter_id, commands[1:], first_air_s, superseded, release
+        )
+    except BaseException:
+        release()
+        raise
+    hass.async_create_background_task(rest, f"rts_gateway key sweep {address}")
+    return rolling_code
+
+
 async def async_send_command(
     hass: HomeAssistant,
     transmitter_id: str,
@@ -185,6 +313,10 @@ async def async_send_command(
     lower code aired after a higher one would be dropped by the motor's
     anti-replay window). Returns the rolling code used.
     """
+    if _uses_key_sweep(hass, transmitter_id, protocol, frame_repeats):
+        return await _async_send_key_sweep(
+            hass, transmitter_id, address, command, rolling_code, frame_repeats
+        )
     tx_state = hass.data.setdefault(DOMAIN, {}).setdefault("tx_air", {})
     lock_key = f"lock:{transmitter_id}"
     lock = tx_state.get(lock_key)

@@ -267,6 +267,9 @@ class SomfyRTSCover(TransmitterAvailabilityMixin, CoverEntity, RestoreEntity):
     """Representation of a RTS cover."""
 
     _attr_has_entity_name = True
+    # The motor never reports back: keep both arrows usable even when the
+    # estimate is wrong (a missed command, or a press on the remote).
+    _attr_assumed_state = True
 
     def __init__(
         self,

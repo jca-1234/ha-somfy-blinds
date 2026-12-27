@@ -1,10 +1,26 @@
 # RTS Gateway
 
-[![GH-release](https://img.shields.io/github/v/release/rettelx/HA-RTS-Gateway.svg?style=flat-square)](https://github.com/rettelx/HA-RTS-Gateway/releases)
-[![GH-downloads](https://img.shields.io/github/downloads/rettelx/HA-RTS-Gateway/total?style=flat-square)](https://github.com/rettelx/HA-RTS-Gateway/releases)
-[![GH-last-commit](https://img.shields.io/github/last-commit/rettelx/HA-RTS-Gateway.svg?style=flat-square)](https://github.com/rettelx/HA-RTS-Gateway/commits/main)
-[![GH-code-size](https://img.shields.io/github/languages/code-size/rettelx/HA-RTS-Gateway.svg?color=red&style=flat-square)](https://github.com/rettelx/HA-RTS-Gateway)
-[![marketplace_badge](https://img.shields.io/badge/Marketplace-Custom-orange.svg?style=flat-square)](https://www.hacs.xyz/docs/marketplace/)
+> **This is a fork.** It is based on
+> [rettelx/HA-RTS-Gateway](https://github.com/rettelx/HA-RTS-Gateway)
+> 0.6.1 by rettelx and contributors, whose work and commit history it
+> keeps. It is now maintained separately in this repository. Please
+> report problems with this version here, not to the original project.
+
+## 🔀 What this fork changes
+
+- **Works with a Broadlink RM4 Pro as the transmitter.** Some Somfy
+  motors check a key value in each frame that the original always sends
+  as `0xA7`, so they ignore many presses. On a Broadlink, this version
+  sends each press with the same rolling code under all 16 key values.
+  A full sweep takes about 13 seconds, but the motor usually moves
+  within the first second, and a newer press cuts the old one short.
+  Other transmitters behave as in the original.
+- **Both arrows stay usable.** RTS motors never report their position,
+  so Home Assistant no longer greys out an arrow based on its estimate.
+
+It keeps the original's integration name (`rts_gateway`), so existing
+devices and rolling codes carry over. Only one of the two can be
+installed at a time. See [CHANGELOG.md](CHANGELOG.md) for each version.
 
 ![RTS Gateway in Home Assistant](screenshots/integration.png)
 
@@ -278,11 +294,10 @@ The Marketplace is built into Home Assistant since 2026.11 — it is
 HACS, brought into Home Assistant: the same catalog, the same
 repositories, the same `hacs.json`. There is nothing extra to install.
 
-1. Open **Settings → Marketplace → ⋮ → Custom repositories**.
-2. Add repository `https://github.com/rettelx/HA-RTS-Gateway`,
-   category **Integration**. A GitHub connection is required for
+1. Open **Settings → Marketplace → Add from link**.
+2. Enter `https://github.com/jca-1234/ha-somfy-blinds`. A GitHub connection is required for
    custom repositories.
-3. Download **RTS Gateway**, then restart Home Assistant.
+3. Install **RTS Gateway (Somfy blinds)**, then restart Home Assistant.
 
 Releases ship a `rts_gateway.zip` asset, built by the release
 workflow. The Marketplace installs from releases (the default branch
@@ -609,7 +624,7 @@ python -m pip install -r requirements_test.txt
 ```
 
 ```bash
-python -m pytest tests/ -q                       # 419 tests
+python -m pytest tests/ -q                       # 435 tests
 python -m mypy custom_components/rts_gateway     # strict
 python -m ruff check tests custom_components/rts_gateway
 ```
@@ -620,11 +635,12 @@ configuration in `mypy.ini`.
 GitHub Actions:
 
 - `ci.yml` — tests, typing, lint on pushes to `main` and `feature/**`
-  and on pull requests. The same workflow compiles **every board
-  package** in `esphome_boards/` (one matrix job per file).
+  and on pull requests.
+- `esphome.yml` — compiles **every board package** in
+  `esphome_boards/` (one matrix job per file) when the firmware files
+  change.
 - `validate.yml` — repository validation with `hacs/action` (the
-  checks the Marketplace catalog uses) on every push, pull request and
-  daily.
+  checks the Marketplace catalog uses) on every push and pull request.
 - `release.yml` — builds and uploads `rts_gateway.zip` when a GitHub
   release is published.
 
@@ -658,7 +674,12 @@ motors.
 
 ## 🙏 Acknowledgments
 
-This project is inspired by:
+This project is a fork of
+[HA-RTS-Gateway](https://github.com/rettelx/HA-RTS-Gateway) by rettelx.
+The finding that motors check the key value comes from
+[somfy-rts-broadlink](https://github.com/g4vvj4n7z6-eng/somfy-rts-broadlink).
+
+The original project is inspired by:
 
 - [ESPSomfy-RTS](https://github.com/rstrouse/ESPSomfy-RTS) (rstrouse) —
   opening types, tilt model, 80-bit step-wheel format.
