@@ -129,3 +129,10 @@ def test_no_subscription_without_transmitter(hass, monkeypatch):
     entity._transmitter_id = ""
     asyncio.run(entity.async_added_to_hass())
     assert actions == []
+
+
+def test_transmitter_that_never_sent_is_available(hass):
+    """A transmitter's state is its last send time: unknown is not offline."""
+    _, entity = build_cover(hass)
+    hass.states.set(TRANSMITTER, SimpleNamespace(state="unknown"))
+    assert entity.available is True

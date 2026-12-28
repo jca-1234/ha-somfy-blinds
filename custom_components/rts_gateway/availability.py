@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -26,12 +26,15 @@ _LOGGER = logging.getLogger(__name__)
 
 
 def transmitter_available(hass: HomeAssistant, transmitter_id: str) -> bool:
-    """Return whether the RF transmitter entity is available."""
+    """Return whether the RF transmitter entity is available.
+
+    The state of a transmitter is the time of its last command, so
+    "unknown" only means that nothing was sent yet. Treating that as
+    unavailable would lock the entities: no command could be sent, and
+    the state would never change.
+    """
     state = hass.states.get(transmitter_id)
-    return state is not None and state.state not in (
-        STATE_UNAVAILABLE,
-        STATE_UNKNOWN,
-    )
+    return state is not None and state.state != STATE_UNAVAILABLE
 
 
 class TransmitterAvailabilityMixin(Entity):
