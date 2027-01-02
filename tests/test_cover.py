@@ -175,6 +175,38 @@ def test_set_cover_position(hass, fake_rf, no_timer):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("invert_position", [False, True])
+@pytest.mark.parametrize(
+    ("logical", "command"), [(100, "UP"), (0, "DOWN")]
+)
+def test_set_position_end_stop_always_transmits(
+    hass, fake_rf, no_timer, no_call_later, logical, command, invert_position
+):
+    """The estimate can be wrong: an end stop is sent even if already there."""
+
+    async def scenario():
+        entity = build_cover(hass, invert_position=invert_position)
+        await entity.async_added_to_hass()
+        entity._position_estimator.restore(logical)
+        position = entity.current_cover_position
+
+        await entity.async_set_cover_position(position=position)
+        assert [f["command"] for f in fake_rf.sent] == [command]
+
+        # A quick repeat must not turn into a STOP halfway.
+        await entity.async_set_cover_position(position=position)
+        assert [f["command"] for f in fake_rf.sent] == [command, command]
+        assert no_call_later == []
+
+        # The tracked movement ends by itself, without a radio STOP.
+        await entity._async_movement_tick(None)
+        assert [f["command"] for f in fake_rf.sent] == [command, command]
+        assert not entity._position_estimator.is_moving
+        assert entity.current_cover_position == position
+
+    asyncio.run(scenario())
+
+
 def test_set_cover_position_to_current_while_moving_stops_here(
     hass, fake_rf, no_timer
 ):

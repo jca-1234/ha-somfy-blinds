@@ -1042,6 +1042,20 @@ class SomfyRTSCover(TransmitterAvailabilityMixin, CoverEntity, RestoreEntity):
                 return
         current = self._position_estimator.position
         if target == current:
+            end_direction = {0: "down", 100: "up"}.get(target)
+            if end_direction and self._position_estimator.direction in (
+                None,
+                end_direction,
+            ):
+                # Fully open / fully closed is always transmitted, even if
+                # the estimate is already there: it is only a guess, and
+                # HomeKit (Siri) sends every open/close as a position. The
+                # motor cuts at its own end stop, so a repeat is harmless.
+                if end_direction == "up":
+                    await self.async_open_cover()
+                else:
+                    await self.async_close_cover()
+                return
             if self._position_estimator.is_moving:
                 # Asked for the position the cover is passing through:
                 # stop here instead of running on to the old target.
